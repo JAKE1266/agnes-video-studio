@@ -1,0 +1,4 @@
+model=agnes-video-2.5-flash
+seconds=12
+慢动作 5秒，少年拔剑，电影感，高级感。
+切到下一个镜头，全景。

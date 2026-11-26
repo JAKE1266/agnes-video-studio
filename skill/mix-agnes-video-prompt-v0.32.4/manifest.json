@@ -1,0 +1,24 @@
+{
+  "id": "mix-agnes-video-prompt",
+  "name": "Agnes Video 提示词（融合版 Mix）",
+  "version": "0.32.4-mix",
+  "description": "agnes-video-prompt 的融合版独立技能。与官方三段式技能唯一区别＝提示词规则层为融合版：官方三段壳＋六维静态/动态分层（静态三维进【全局设定】一次写清，动态三维进时间轴每段正向），继承指南全部约束。其余组件与 agnes-video-prompt v0.32.4 完全一致。默认 API 就绪。只写/改/审提示词与请求体，不调用生成 API。",
+  "author": "AgnesStudio",
+  "type": "skill",
+  "triggers": [
+    "Agnes融合版",
+    "Agnes混合版",
+    "融合版提示词",
+    "混合版提示词",
+    "mix提示词",
+    "mix-agnes-video-prompt"
+  ],
+  "tags": [
+    "Agnes",
+    "视频提示词",
+    "融合版",
+    "Mix",
+    "漫剧"
+  ],
+  "license": "MIT"
+}
