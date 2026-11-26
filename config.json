@@ -1,0 +1,71 @@
+{
+  "//": "Agnes Video Studio —— 分国内站 / 国际站两套 API，Key 不通用，需分别注册填写",
+
+  "regions": {
+    "cn": {
+      "label": "国内站",
+      "apiKey": "",
+      "baseUrl": "https://api.agnes-ai.cn",
+      "console": "https://platform.agnes-ai.cn",
+      "note": "国内站，天使体验价 ¥0/秒"
+    },
+    "intl": {
+      "label": "国际站",
+      "apiKey": "",
+      "baseUrl": "https://apihub.agnes-ai.com",
+      "console": "https://platform.agnes-ai.com",
+      "note": "国际站，天使体验价 $0/秒"
+    }
+  },
+
+  "model": "agnes-video-2.5-flash",
+
+  "llm": {
+    "defaultModel": "agnes-3.0-flash",
+    "createIntervalMs": 1000,
+    "breaker": true,
+    "models": [
+      { "id": "agnes-3.0-flash", "name": "Agnes 3.0 Flash (Agentic/编程)", "context": "512K" },
+      { "id": "agnes-2.5-flash", "name": "Agnes 2.5 Flash (通用/看图)", "context": "512K" }
+    ]
+  },
+
+  "agent": {
+    "maxRounds": 4,
+    "//": "AI 助手可直接调用工具（生成视频/机检/查任务），最多 4 轮工具循环"
+  },
+
+  "workflow": {
+    "maxShots": 8,
+    "defaultShotCount": 4,
+    "merge": true,
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "//": "分镜工作流：故事→拆镜→逐镜生成→ffmpeg 合并成片"
+  },
+
+  "ffmpegPath": "C:\\Users\\lenovo\\.zcode\\workspace\\draft-28efd30b-e2fd-4a77-aace-ff42718f85e2\\_bin\\ffmpeg.exe",
+
+  "//rate": "调参区（两站共用同一组参数，但流控/熔断状态各自独立）",
+  "createIntervalMs": 4000,
+  "penaltyMs": 60000,
+  "pollIntervalMs": 20000,
+  "cb": {
+    "enabled": true,
+    "windowMs": 120000,
+    "minSamples": 5,
+    "errorRateThreshold": 0.4,
+    "openMs": 180000
+  },
+
+  "pollTimeoutMs": 600000,
+  "autoRetry": {
+    "enabled": true,
+    "maxRetries": 2,
+    "retryDelayMs": 5000,
+    "//": "非429类瞬时故障(网络错误/HTTP 5xx/查询超时)自动重试次数；401/403/400等不重试。"
+  },
+  "port": 8791,
+  "dataDir": "./data"
+}

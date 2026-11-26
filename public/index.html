@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agnes Video Studio</title>
+  <style>
+    :root{
+      --bg:#0a0b0f; --bg2:#12141a; --card:#151821; --card2:#1b1f2a;
+      --line:#252a36; --line2:#323847;
+      --fg:#e8eaf0; --dim:#8b93a7; --dimmer:#5d6478;
+      --accent:#6366f1; --accent2:#8b5cf6;
+      --ok:#22c55e; --warn:#f59e0b; --err:#ef4444;
+      --cn:#f97316; --intl:#06b6d4;
+      --r:14px;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{
+      background:var(--bg);color:var(--fg);
+      font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+      -webkit-font-smoothing:antialiased;
+      min-height:100vh;
+    }
+    /* ---------- header ---------- */
+    header{
+      position:sticky;top:0;z-index:50;
+      background:rgba(10,11,15,.85);backdrop-filter:blur(16px);
+      border-bottom:1px solid var(--line);
+      padding:0 28px;height:60px;
+      display:flex;align-items:center;gap:16px;
+    }
+    .logo{font-size:16px;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;gap:9px}
+    .logo .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px var(--ok)}
+    .logo .dot.off{background:var(--err);box-shadow:0 0 12px var(--err)}
+    .badges{display:flex;gap:8px;margin-left:4px}
+    .badge{
+      font-size:11.5px;font-weight:600;padding:4px 11px;border-radius:20px;
+      border:1px solid var(--line2);color:var(--dim);background:var(--card);
+      display:flex;align-items:center;gap:5px;
+    }
+    .badge.ok{color:var(--ok);border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.08)}
+    .badge.no{color:var(--warn);border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.07)}
+    .header-right{margin-left:auto;font-size:12px;color:var(--dimmer)}
+
+    /* ---------- layout ---------- */
+    .layout{
+      display:grid;grid-template-columns:390px minmax(0,1fr);
+      gap:22px;max-width:1560px;margin:0 auto;padding:22px 28px 60px;
+    }
+    @media(max-width:1080px){.layout{grid-template-columns:1fr}}
+    .col{display:flex;flex-direction:column;gap:18px;min-width:0}
+
+    /* ---------- card ---------- */
+    .card{
+      background:var(--card);border:1px solid var(--line);
+      border-radius:var(--r);padding:20px;
+    }
+    .card-h{
+      display:flex;align-items:center;gap:8px;
+      font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+      color:var(--dimmer);margin-bottom:16px;
+    }
+    .card-h .grow{margin-left:auto;font-weight:500;letter-spacing:0;text-transform:none;font-size:11.5px}
+
+    /* ---------- form ---------- */
+    label{display:block;font-size:11.5px;font-weight:600;color:var(--dim);margin:14px 0 6px}
+    input,textarea,select{
+      width:100%;background:var(--bg2);color:var(--fg);
+      border:1px solid var(--line);border-radius:10px;
+      padding:11px 13px;font:inherit;transition:border-color .15s,background .15s;
+    }
+    input:focus,textarea:focus,select:focus{
+      outline:none;border-color:var(--accent);background:#0d0f16;
+    }
+    textarea{min-height:96px;resize:vertical;line-height:1.65}
+    select{cursor:pointer;appearance:none;
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b93a7' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+      background-repeat:no-repeat;background-position:right 12px center;padding-right:32px;
+    }
+    .row{display:grid;gap:12px}
+    .row.c2{grid-template-columns:1fr 1fr}
+    .row.c3{grid-template-columns:1fr 1fr auto}
+
+    button{
+      font:inherit;font-weight:600;cursor:pointer;border:0;border-radius:10px;
+      transition:transform .1s,filter .15s,opacity .15s;
+    }
+    button:active:not(:disabled){transform:scale(.985)}
+    button:disabled{opacity:.42;cursor:not-allowed}
+    .btn-primary{
+      width:100%;padding:12px;margin-top:16px;
+      background:linear-gradient(135deg,var(--accent),var(--accent2));
+      color:#fff;font-size:14px;
+      box-shadow:0 4px 16px rgba(99,102,241,.28);
+    }
+    .btn-primary:hover:not(:disabled){filter:brightness(1.08)}
+    .btn-ghost{
+      padding:11px 14px;background:var(--card2);color:var(--fg);
+      border:1px solid var(--line2);
+    }
+    .btn-ghost:hover:not(:disabled){background:var(--line);}
+    .btn-mini{
+      padding:5px 11px;font-size:11.5px;font-weight:600;
+      background:var(--card2);color:var(--dim);
+      border:1px solid var(--line2);border-radius:8px;
+    }
+    .btn-mini:hover{color:var(--fg);border-color:var(--dimmer)}
+    .btn-mini.danger{color:var(--err);border-color:rgba(239,68,68,.28)}
+    .btn-mini.danger:hover{background:rgba(239,68,68,.12)}
+    .link{background:none;border:0;color:var(--accent);font-size:11.5px;font-weight:600;cursor:pointer;padding:0}
+    .link:hover{text-decoration:underline}
+    .link.dim{color:var(--dimmer)}
+
+    .hint{font-size:11.5px;color:var(--dimmer);line-height:1.55;margin-top:10px}
+    .hint code{background:var(--card2);padding:1px 5px;border-radius:4px;font-size:11px;color:var(--dim)}
+
+    /* ---------- region switch ---------- */
+    .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .seg button{
+      padding:13px 10px;background:var(--bg2);border:1px solid var(--line);
+      color:var(--dim);font-size:13px;border-radius:10px;
+    }
+    .seg button.on[data-r="cn"]{background:rgba(249,115,22,.14);border-color:var(--cn);color:var(--cn)}
+    .seg button.on[data-r="intl"]{background:rgba(6,182,212,.14);border-color:var(--intl);color:var(--intl)}
+
+    /* ---------- key chips ---------- */
+    .chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px;min-height:26px}
+    .chip{
+      display:inline-flex;align-items:center;gap:6px;
+      font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;
+      padding:4px 10px;border-radius:8px;
+      background:rgba(34,197,94,.09);border:1px solid rgba(34,197,94,.3);color:var(--ok);
+    }
+    .chip.cool{background:rgba(245,158,11,.09);border-color:rgba(245,158,11,.32);color:var(--warn)}
+    .chip.bad{background:rgba(239,68,68,.09);border-color:rgba(239,68,68,.32);color:var(--err)}
+    .chip a{color:inherit;opacity:.55;text-decoration:none;cursor:pointer;font-size:13px;line-height:1}
+    .chip a:hover{opacity:1}
+
+    /* ---------- stats ---------- */
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    @media(max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}}
+    .stat{
+      background:var(--bg2);border:1px solid var(--line);border-radius:11px;
+      padding:13px 14px;
+    }
+    .stat .k{font-size:10.5px;font-weight:600;color:var(--dimmer);letter-spacing:.04em;text-transform:uppercase}
+    .stat .v{font-size:21px;font-weight:700;letter-spacing:-.02em;margin-top:3px;font-variant-numeric:tabular-nums}
+    .stat .v.ok{color:var(--ok)} .stat .v.bad{color:var(--err)} .stat .v.warn{color:var(--warn)}
+
+    /* ---------- governor ---------- */
+    .gov{
+      display:grid;grid-template-columns:1fr 1fr;gap:1px;
+      background:var(--line);border:1px solid var(--line);border-radius:11px;overflow:hidden;
+    }
+    .gov > div{
+      background:var(--bg2);padding:9px 12px;
+      display:flex;justify-content:space-between;align-items:center;gap:8px;
+      font-size:11.5px;
+    }
+    .gov .k{color:var(--dimmer)}
+    .gov .v{font-weight:600;font-variant-numeric:tabular-nums;color:var(--dim)}
+    .st-closed{color:var(--ok)!important} .st-open{color:var(--err)!important} .st-half-open{color:var(--warn)!important}
+
+    /* ---------- jobs ---------- */
+    .filters{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px}
+    .filters input{margin-top:9px;grid-column:1/-1}
+    .job{
+      background:var(--card);border:1px solid var(--line);border-radius:12px;
+      padding:15px;margin-bottom:11px;transition:border-color .15s;
+    }
+    .job:hover{border-color:var(--line2)}
+    .job-top{display:flex;align-items:center;gap:8px;margin-bottom:9px;flex-wrap:wrap}
+    .pill{
+      font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:20px;
+      letter-spacing:.02em;white-space:nowrap;
+    }
+    .pill.cn{background:rgba(249,115,22,.15);color:var(--cn)}
+    .pill.intl{background:rgba(6,182,212,.15);color:var(--intl)}
+    .pill.s-completed{background:rgba(34,197,94,.15);color:var(--ok)}
+    .pill.s-failed{background:rgba(239,68,68,.15);color:var(--err)}
+    .pill.s-active{background:rgba(99,102,241,.16);color:#a5b4fc}
+    .job-meta{font-size:11px;color:var(--dimmer);margin-left:auto;display:flex;gap:10px;align-items:center}
+    .job-prompt{
+      font-size:13px;line-height:1.65;color:var(--fg);
+      display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+      margin-bottom:10px;
+    }
+    .job-prompt.open{-webkit-line-clamp:unset;display:block}
+    .job-msg{font-size:11.5px;color:var(--dim);margin-bottom:9px}
+    .job-msg.err{color:var(--err)}
+    .job-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+
+    /* progress */
+    .prog{margin-top:11px}
+    .prog-bar{
+      height:6px;background:var(--bg2);border-radius:99px;overflow:hidden;
+      position:relative;
+    }
+    .prog-fill{
+      height:100%;border-radius:99px;
+      background:linear-gradient(90deg,var(--accent),var(--accent2));
+      transition:width .6s cubic-bezier(.4,0,.2,1);
+    }
+    /* indeterminate: moving stripes when the API gives no % */
+    .prog-fill.indet{
+      width:38%!important;
+      background:linear-gradient(90deg,transparent,var(--accent),var(--accent2),transparent);
+      animation:slide 1.5s ease-in-out infinite;
+    }
+    @keyframes slide{
+      0%{transform:translateX(-100%)}
+      100%{transform:translateX(320%)}
+    }
+    .prog-txt{
+      display:flex;justify-content:space-between;
+      font-size:10.5px;color:var(--dimmer);margin-top:6px;
+      font-variant-numeric:tabular-nums;
+    }
+    .prog-txt .pct{color:var(--dim);font-weight:600}
+
+    video{width:100%;border-radius:10px;margin-top:11px;background:#000;display:block;max-height:340px}
+    .dl-row{display:flex;gap:12px;align-items:center;font-size:11.5px;color:var(--dimmer);margin-top:8px;flex-wrap:wrap}
+    .dl-row a{color:var(--accent);text-decoration:none;font-weight:600}
+    .dl-row a:hover{text-decoration:underline}
+
+    .empty{
+      text-align:center;padding:44px 20px;color:var(--dimmer);font-size:13px;
+    }
+    .empty .ico{font-size:32px;opacity:.35;margin-bottom:10px}
+
+    /* ---------- chat ---------- */
+    .chat{
+      background:var(--bg2);border:1px solid var(--line);border-radius:11px;
+      padding:12px;height:210px;overflow-y:auto;font-size:13px;line-height:1.65;
+    }
+    .chat::-webkit-scrollbar{width:6px}
+    .chat::-webkit-scrollbar-thumb{background:var(--line2);border-radius:3px}
+    .msg{margin-bottom:9px;white-space:pre-wrap;word-break:break-word}
+    .msg .who{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;display:block;margin-bottom:2px}
+    .msg.u .who{color:var(--accent)} .msg.a .who{color:var(--ok)}
+    .msg.e .who{color:var(--err)} .msg.t .who{color:var(--warn)}
+    .msg.t{font:11.5px ui-monospace,monospace;color:var(--dim)}
+    .sessions{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px}
+    .sessions::-webkit-scrollbar{height:0}
+    .sess{
+      font-size:11px;padding:4px 10px;border-radius:8px;white-space:nowrap;cursor:pointer;
+      background:var(--card2);border:1px solid var(--line);color:var(--dim);
+    }
+    .sess:hover{border-color:var(--dimmer)}
+    .sess.on{border-color:var(--accent);color:#a5b4fc;background:rgba(99,102,241,.12)}
+    .switch{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);margin-top:11px}
+    .switch input{width:auto;accent-color:var(--accent)}
+
+    .evt{
+      font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;
+      color:var(--dimmer);max-height:120px;overflow-y:auto;
+      background:var(--bg2);border-radius:9px;padding:9px 11px;
+    }
+    .evt::-webkit-scrollbar{width:6px}
+    .evt::-webkit-scrollbar-thumb{background:var(--line2);border-radius:3px}
+    .evt div{padding:1.5px 0}
+    .evt .r-cn{color:var(--cn)} .evt .r-intl{color:var(--intl)} .evt .r-system{color:var(--dimmer)}
+
+    .lintbox{
+      display:none;margin-top:10px;padding:9px 11px;
+      background:var(--bg2);border:1px solid var(--line);border-radius:9px;
+      font:11px/1.65 ui-monospace,monospace;white-space:pre-wrap;
+      max-height:140px;overflow-y:auto;
+    }
+
+    /* ---------- merged video timeline ---------- */
+    .tl{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+    .tl-chip{
+      font-size:11px;font-weight:600;padding:5px 10px;border-radius:8px;
+      background:var(--card2);border:1px solid var(--line2);color:var(--dim);
+      cursor:pointer;font-variant-numeric:tabular-nums;
+    }
+    .tl-chip:hover{border-color:var(--accent);color:#a5b4fc}
+
+    /* ---------- media thumbnail preview ---------- */
+    .thumbbox{position:relative;display:inline-flex;line-height:0}
+    .thumb{
+      height:56px;width:auto;max-width:96px;object-fit:cover;
+      border-radius:8px;border:1px solid var(--line2);background:var(--bg2);
+    }
+    .thumb-x{
+      position:absolute;top:-6px;right:-6px;width:17px;height:17px;
+      border-radius:50%;background:var(--card2);border:1px solid var(--line2);
+      color:var(--dim);font-size:10px;line-height:15px;text-align:center;
+      cursor:pointer;text-decoration:none;
+    }
+    .thumb-x:hover{color:var(--err);border-color:var(--err)}
+    .sess a{color:inherit;opacity:.5;text-decoration:none;cursor:pointer;font-size:13px;line-height:1;margin-left:6px}
+    .sess a:hover{opacity:1}
+
+    /* ---------- 24h trend mini chart ---------- */
+    .trend{
+      display:flex;align-items:flex-end;gap:2px;height:52px;
+      margin-top:12px;padding:8px 10px 6px;
+      background:var(--bg2);border:1px solid var(--line);border-radius:10px;
+    }
+    .trend .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;min-width:3px}
+    .trend .ok{background:var(--ok);border-radius:1px 1px 0 0;min-height:2px}
+    .trend .bad{background:var(--err);border-radius:2px 2px 0 0;min-height:2px}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo"><span class="dot" id="liveDot"></span>Agnes Video Studio</div>
+    <nav class="tabs">
+      <button id="tabStory" class="on" data-tab="story">📖 故事</button>
+      <button id="tabMusic" data-tab="music">🎵 音乐MV</button>
+      <button id="tabDashboard" data-tab="dashboard">📊 仪表盘</button>
+    </nav>
+    <div class="badges">
+      <span class="badge" id="cnBadge">国内站 …</span>
+      <span class="badge" id="intlBadge">国际站 …</span>
+    </div>
+    <div class="header-right">Agnes 2.5 Flash · 双站 · 多 Key 轮询</div>
+  </header>
+
+  <div class="layout">
+    <!-- ============ 左栏 ============ -->
+    <div class="col">
+      <div class="card">
+        <div class="card-h">站点</div>
+        <div class="seg">
+          <button id="btnCn" data-r="cn" class="on">🇨🇳 国内站</button>
+          <button id="btnIntl" data-r="intl">🌍 国际站</button>
+        </div>
+        <div class="hint" id="regionHint"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">API Key <span class="grow" id="keyCount"></span></div>
+        <div class="chips" id="keyList"></div>
+        <div class="row c3">
+          <input id="newKey" type="password" placeholder="粘贴 Key，多个用逗号分隔" autocomplete="off">
+          <button id="addKeyBtn" class="btn-ghost">添加</button>
+        </div>
+        <button id="clearKeysBtn" class="link dim" style="margin-top:11px">清空该站所有 Key</button>
+        <div class="hint">Key 只存本机 <code>data/keys.json</code>，界面只显示前6后4位。429 自动冷却切换，401 自动标记失效。</div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">新建视频 <button id="batchToggle" class="link" style="margin-left:auto">批量 ▸</button></div>
+        <label>提示词</label>
+        <textarea id="prompt" placeholder="例：雨后的未来城市街道，霓虹灯倒映在地面，一辆银色跑车缓慢驶过，电影级运镜，自然环境声"></textarea>
+        <div id="batchBox" style="display:none">
+          <label>批量提示词（每行一条，最多 50）</label>
+          <textarea id="batchPrompts" placeholder="一只猫在阳光下打盹&#10;夜晚森林中的发光蘑菇"></textarea>
+        </div>
+        <div class="row c2">
+          <div><label>时长</label><input id="seconds" type="number" min="4" max="12" value="5"></div>
+          <div><label>画幅</label>
+            <select id="aspect">
+              <option value="16:9">16:9 横屏</option><option value="9:16">9:16 竖屏</option>
+              <option value="1:1">1:1 方形</option><option value="4:3">4:3</option>
+              <option value="3:4">3:4</option><option value="21:9">21:9 宽银幕</option>
+            </select>
+          </div>
+        </div>
+        <div class="row c2">
+          <div><label>模式</label>
+            <select id="mode">
+              <option value="text">文生视频</option>
+              <option value="keyframe">首尾帧</option>
+              <option value="reference">素材参考</option>
+            </select>
+          </div>
+          <div><label>种子</label><input id="seed" type="number" placeholder="随机"></div>
+        </div>
+        <div id="mediaFields" style="display:none">
+          <label>首帧（URL 或本地上传）</label>
+          <div style="display:flex;gap:8px">
+            <input id="firstFrame" placeholder="https://… 或上传本地图片" style="flex:1">
+            <button id="ffUpBtn" class="btn-mini" type="button">📁 上传</button>
+            <input type="file" id="ffUp" accept="image/*" hidden>
+          </div>
+          <label>尾帧（URL 或本地上传）</label>
+          <div style="display:flex;gap:8px">
+            <input id="lastFrame" placeholder="https://… 或上传本地图片" style="flex:1">
+            <button id="lfUpBtn" class="btn-mini" type="button">📁 上传</button>
+            <input type="file" id="lfUp" accept="image/*" hidden>
+          </div>
+          <label>参考图（URL 逗号分隔，最多 5，可本地上传）</label>
+          <div style="display:flex;gap:8px">
+            <input id="images" placeholder="https://a.png, https://b.png" style="flex:1">
+            <button id="imgsUpBtn" class="btn-mini" type="button">📁 上传</button>
+            <input type="file" id="imgsUp" accept="image/*" multiple hidden>
+          </div>
+          <label>参考音频（URL 逗号分隔，最多 3，可本地上传）</label>
+          <div style="display:flex;gap:8px">
+            <input id="audios" placeholder="https://a.mp3" style="flex:1">
+            <button id="audsUpBtn" class="btn-mini" type="button">📁 上传</button>
+            <input type="file" id="audsUp" accept="audio/*" multiple hidden>
+          </div>
+          <div id="mediaPreview" style="display:none;margin-top:10px;gap:8px;flex-wrap:wrap"></div>
+        </div>
+        <label style="margin-top:14px">编译规则（✨ 编译用）</label>
+        <select id="compileRule">
+          <option value="h3">H3 三字段 · v0.10.1（默认）</option>
+          <option value="three-part">官方三段式 · v0.32.4</option>
+          <option value="mix">融合版 Mix · v0.32.4</option>
+        </select>
+        <div class="row c3" style="margin-top:16px">
+          <button id="submitBtn" class="btn-primary" style="margin:0">生成视频</button>
+          <button id="lintBtn" class="btn-ghost">机检</button>
+          <button id="optimizeBtn" class="btn-ghost" style="background:linear-gradient(135deg,rgba(99,102,241,.25),rgba(139,92,246,.25));border-color:var(--accent)">✨ 编译</button>
+        </div>
+        <button id="batchBtn" class="btn-primary" style="display:none;background:linear-gradient(135deg,var(--ok),#16a34a)">批量生成</button>
+        <div class="lintbox" id="lintBox"></div>
+        <div class="hint" id="submitHint"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">📚 模板库 <span class="grow" id="tplCount"></span>
+          <button id="tplRefresh" class="link dim" style="margin-left:8px">刷新</button>
+        </div>
+        <div class="row c2" style="margin-bottom:10px">
+          <select id="tplCategory">
+            <option value="">全部</option>
+            <option value="style">视觉风格</option>
+            <option value="music_mv">音乐 MV</option>
+          </select>
+          <input id="tplSearch" placeholder="搜索模板…">
+        </div>
+        <div id="tplList" style="display:flex;flex-direction:column;gap:8px;max-height:230px;overflow:auto"></div>
+        <div class="row c2" style="margin-top:10px">
+          <input id="tplNewName" placeholder="新模板名称">
+          <button id="tplSave" class="btn-ghost">＋ 保存当前提示词为模板</button>
+        </div>
+        <div class="hint" id="tplHint">点「应用」把模板提示词填入上方表单</div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">🤖 AI 助手 <button id="newChatBtn" class="link" style="margin-left:auto">＋ 新对话</button></div>
+        <div class="sessions" id="chatSessions"></div>
+        <div class="chat" id="chatBox">
+          <div class="msg a"><span class="who">Agnes</span>你好！我可以聊天、写代码，也能直接帮你生成视频、查任务进度。</div>
+        </div>
+        <div class="row c3" style="margin-top:10px">
+          <input id="chatInput" type="text" placeholder="说点什么…">
+          <button id="chatSendBtn" class="btn-ghost">发送</button>
+        </div>
+        <div class="row c2" style="margin-top:9px">
+          <select id="llmModel"></select>
+          <div class="switch" style="margin:0"><input type="checkbox" id="llmThinking">深度思考</div>
+        </div>
+        <div class="switch"><input type="checkbox" id="agentMode" checked>Agent 模式（可直接生成视频 / 查任务 / 机检）</div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">流控 / 熔断</div>
+        <div style="font-size:11.5px;font-weight:600;color:var(--cn);margin-bottom:6px">🇨🇳 国内站 <span id="cnState" style="float:right;color:var(--dimmer)">—</span></div>
+        <div class="gov" id="govCn"></div>
+        <div style="font-size:11.5px;font-weight:600;color:var(--intl);margin:14px 0 6px">🌍 国际站 <span id="intlState" style="float:right;color:var(--dimmer)">—</span></div>
+        <div class="gov" id="govIntl"></div>
+        <div class="card-h" style="margin:16px 0 8px">事件日志</div>
+        <div class="evt" id="events"></div>
+      </div>
+    </div>
+
+    <!-- ============ 右栏 ============ -->
+    <div class="col">
+      <div class="card">
+        <div class="card-h">🎬 分镜工作流 <span class="grow" id="wfHint"></span></div>
+        <div class="seg" style="margin-bottom:14px">
+          <button id="wfTabStory" class="on" data-tab="story">📖 故事 → 视频</button>
+          <button id="wfTabMusic" data-tab="music">🎵 歌词 → 音乐MV</button>
+        </div>
+        <div id="wfList" style="display:none;margin-bottom:14px"></div>
+
+        <!-- ===== 故事模式 ===== -->
+        <div id="paneStory">
+          <label>故事 / 脚本</label>
+          <textarea id="wfStory" placeholder="例：一只橘猫在雨夜的城市屋顶上寻找回家的路，它跳过一个个水洼，最后在一扇亮着灯的窗户前停下。" style="min-height:80px"></textarea>
+          <div class="row c2">
+            <div><label>镜头数</label>
+              <select id="wfShots">
+                <option value="3">3 个镜头</option>
+                <option value="4" selected>4 个镜头</option>
+                <option value="5">5 个镜头</option>
+                <option value="6">6 个镜头</option>
+              </select>
+            </div>
+            <div><label>画幅</label>
+              <select id="wfAspect">
+                <option value="16:9">16:9 横屏</option><option value="9:16">9:16 竖屏</option>
+                <option value="1:1">1:1 方形</option><option value="21:9">21:9 宽银幕</option>
+              </select>
+            </div>
+          </div>
+          <label>视觉风格（可选）</label>
+          <input id="wfStyle" placeholder="例：赛博朋克霓虹 / 水墨 / 胶片颗粒">
+          <div class="row c3" style="margin-top:16px">
+            <button id="wfDecomposeBtn" class="btn-primary" style="margin:0">拆解分镜</button>
+            <button id="wfNewBtn" class="btn-ghost" style="display:none">重来</button>
+          </div>
+        </div>
+
+        <!-- ===== 音乐MV 模式 ===== -->
+        <div id="paneMusic" style="display:none">
+          <label>歌词（支持 LRC 时间标签，如 [00:12.34]）</label>
+          <textarea id="mvLyrics" placeholder="支持三种格式：&#10;1. LRC：[00:12.34]歌词内容&#10;2. 简单时间：00:12 歌词内容&#10;3. 纯文本：每行一句" style="min-height:100px"></textarea>
+          <button id="mvParseBtn" class="btn-ghost" style="margin-top:8px;font-size:12px">解析歌词预览</button>
+          <div id="mvParsed" class="hint"></div>
+          <div class="row c2">
+            <div><label>BPM（可留空自动估算）</label><input id="mvBpm" type="number" placeholder="128"></div>
+            <div><label>时长秒（可留空）</label><input id="mvDuration" type="number" placeholder="225"></div>
+          </div>
+          <div class="row c2">
+            <div><label>画幅</label>
+              <select id="mvAspect">
+                <option value="16:9">16:9 横屏</option><option value="9:16">9:16 竖屏</option>
+                <option value="1:1">1:1 方形</option><option value="21:9">21:9 宽银幕</option>
+              </select>
+            </div>
+            <div><label>单镜头时长</label>
+              <select id="mvShotRange">
+                <option value="3,8">3–8s 快切（快节奏）</option>
+                <option value="4,12" selected>4–12s 标准</option>
+                <option value="6,12">6–12s 慢板（抒情）</option>
+              </select>
+            </div>
+          </div>
+          <label>视觉风格</label>
+          <input id="mvStyle" placeholder="例：neon cyberpunk / 水墨江南 / 温暖怀旧">
+          <div class="row c3" style="margin-top:16px">
+            <button id="mvDecomposeBtn" class="btn-primary" style="margin:0;background:linear-gradient(135deg,#ec4899,#8b5cf6)">生成MV分镜</button>
+          </div>
+        </div>
+
+        <div class="hint" id="wfStatus"></div>
+
+        <!-- 分镜编辑区 -->
+        <div id="wfShotsBox" style="display:none;margin-top:16px">
+          <div class="card-h" style="margin-bottom:10px">分镜预览 <span class="grow" id="wfShotCount"></span></div>
+          <div id="wfShotList"></div>
+          <div style="margin-top:14px;padding:12px;background:var(--bg2);border:1px solid var(--line);border-radius:10px">
+            <div style="font-size:11.5px;font-weight:700;color:var(--dimmer);margin-bottom:9px">合并选项</div>
+            <div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap">
+              <button id="mvAudioBtn" class="btn-mini" type="button">🎵 选择伴奏</button>
+              <button id="mvAudioClear" class="btn-mini danger" type="button" style="display:none">移除</button>
+              <input type="file" id="mvAudioFile" accept="audio/*" hidden>
+              <select id="audioMode" style="width:auto;padding:7px 10px">
+                <option value="mix">混合原声</option>
+                <option value="replace">替换原声</option>
+              </select>
+              <select id="audioVol" style="width:auto;padding:7px 10px">
+                <option value="1">伴奏 100%</option>
+                <option value="0.8">伴奏 80%</option>
+                <option value="0.6">伴奏 60%</option>
+                <option value="0.4">伴奏 40%</option>
+                <option value="0.25">伴奏 25%</option>
+              </select>
+              <select id="subFontSize" style="width:auto;padding:7px 10px">
+                <option value="16">字幕 中</option>
+                <option value="13">字幕 小</option>
+                <option value="20">字幕 大</option>
+                <option value="26">字幕 特大</option>
+              </select>
+              <label class="switch" style="margin:0"><input type="checkbox" id="audioFade" checked>结尾淡出</label>
+              <label class="switch" style="margin:0"><input type="checkbox" id="burnSubs">烧录字幕</label>
+            </div>
+            <div id="mvAudioMeta" class="hint" style="display:none"></div>
+            <div class="hint" style="margin-top:8px">伴奏默认与镜头原声混合（替换模式则只保留伴奏），结尾 2.5s 自动淡出；字幕取歌词段落 / 对白标签，无对白的镜头自动跳过。</div>
+          </div>
+          <div class="row c2" style="margin-top:12px">
+            <button id="wfRunBtn" class="btn-primary" style="margin:0">开始生成</button>
+            <button id="wfMergeBtn" class="btn-ghost" disabled>合并成片</button>
+          </div>
+          <div class="row c2" style="margin-top:9px">
+            <button id="wfZipBtn" class="btn-ghost" disabled>打包 ZIP</button>
+            <button id="wfCancelBtn" class="btn-ghost" style="display:none;color:var(--err)">停止</button>
+          </div>
+          <div id="wfMerged" style="display:none;margin-top:12px"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">📊 仪表盘 <span class="grow" id="statsRange"></span></div>
+        <div class="stats" id="statsBox"></div>
+        <div id="statsTimeline" style="display:none"></div>
+        <div class="hint" id="statsFailures"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">任务列表 <span class="grow" id="jobCount"></span>
+          <button id="retryFailedBtn" class="btn-mini danger" type="button" style="display:none">↻ 重试全部失败</button>
+          <a href="/api/jobs/export?format=csv" class="link dim" style="margin-left:10px">CSV</a>
+          <a href="/api/jobs/export?format=json" class="link dim" style="margin-left:6px">JSON</a>
+        </div>
+        <div class="filters">
+          <select id="filterStatus">
+            <option value="">全部状态</option>
+            <option value="active">进行中</option>
+            <option value="completed">已完成</option>
+            <option value="failed">失败</option>
+          </select>
+          <select id="filterRegion">
+            <option value="">全部站点</option>
+            <option value="cn">国内</option>
+            <option value="intl">国际</option>
+          </select>
+          <input id="filterSearch" placeholder="搜索提示词…">
+        </div>
+        <div id="jobs"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

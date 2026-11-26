@@ -1,0 +1,23 @@
+{
+  "id": "agnes-video-prompt",
+  "name": "Agnes Video 提示词",
+  "version": "0.32.4",
+  "description": "Agnes Video 2.5 / 2.5 Flash 视频提示词技能，默认交付 API 就绪格式。内容最高指示＝官方《Agnes Video 2.5 提示词模板指南》（全量逐字继承于 references/template-guide.md，三段公式＋正向反向）。用户走 API，默认 prompt 用 <Picture N>/<Audio N> 占位符＋可 POST 请求体（model/mode/seconds/size=720P/aspect_ratio/images/audios）；@图片N 为网页端等价写法。只写/改/审/诊断提示词与请求体，不调用生成 API。",
+  "author": "AgnesStudio",
+  "type": "skill",
+  "triggers": [
+    "Agnes提示词",
+    "写Agnes提示词",
+    "Agnes Video提示词",
+    "漫剧提示词",
+    "分镜提示词",
+    "Agnes三段式",
+    "agnes-video-prompt"
+  ],
+  "tags": [
+    "Agnes",
+    "视频提示词",
+    "漫剧"
+  ],
+  "license": "MIT"
+}
