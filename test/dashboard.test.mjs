@@ -168,6 +168,28 @@ await atest('getDashboardStats guards non-finite hours (no 500)', async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+await atest('getDashboardStats clamps events stamped past the window edge into the newest bucket', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnes-dash7-'))
+  initDashboardDataDir(dir)
+  // Regression: `since` is captured inside getDashboardStats, but recordMetric
+  // stamps events with its own Date.now(). An event stamped >=1ms after `since`
+  // yields idx === bucketCount and used to be dropped, so the buckets summed to
+  // fewer than totalJobs. CI saw 2 !== 3 here while local runs happened to pass.
+  const now = Date.now()
+  const events = [
+    { type: 'video_generation', status: 'completed', region: 'cn', durationMs: 1000, timestamp: now },
+    { type: 'video_generation', status: 'completed', region: 'intl', durationMs: 2000, timestamp: now + 1 },
+    { type: 'video_generation', status: 'failed', region: 'cn', durationMs: 500, timestamp: now + 2 },
+  ]
+  fs.writeFileSync(path.join(dir, 'metrics.json'), JSON.stringify(events))
+  const s = getDashboardStats({ hours: 24 })
+  assert.equal(s.totalJobs, 3)
+  assert.equal(s.timeline.reduce((a, b) => a + b.total, 0), 3, 'every counted job must land in a bucket')
+  assert.equal(s.timeline.reduce((a, b) => a + b.success, 0), 2)
+  assert.equal(s.timeline.reduce((a, b) => a + b.failed, 0), 1)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 await atest('getRecentJobs sorts by time and respects limit', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnes-dash5-'))
   initDashboardDataDir(dir)

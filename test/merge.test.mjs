@@ -16,6 +16,15 @@ async function atest(name, fn) {
   catch (e) { console.error(`FAIL ${name}\n     ${e.stack}`); process.exitCode = 1 }
 }
 
+// Contract (see test/run.mjs): suites that need ffmpeg skip cleanly on a host
+// that does not have it, e.g. the bare ubuntu-latest CI runner. Everything
+// below depends on a working binary, so bail out early instead of reporting
+// every assertion as a hard failure.
+if (!(await ffmpegAvailable(bin))) {
+  console.log(`\n(skip: 未找到可用的 ffmpeg，跳过 ${import.meta.url.split(/[\\/]/).pop()} 的真实媒体用例)`)
+  process.exit(0)
+}
+
 await atest('ffmpeg is available', async () => {
   const ok = await ffmpegAvailable(bin)
   assert.equal(ok, true, 'ffmpeg 不可用')

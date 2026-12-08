@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { findFfmpeg, postProcess, probeDuration, probeHasAudio } from '../lib/merge.js'
+import { findFfmpeg, ffmpegAvailable, postProcess, probeDuration, probeHasAudio } from '../lib/merge.js'
 import { resolveMediaRef, validateUploadName, mediaFileName, mediaMime } from '../lib/media.js'
 
 const cfg = JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'))
@@ -18,6 +18,12 @@ async function test(name, fn) {
   try { await fn(); console.log(`ok   ${name}`); n++ }
   catch (e) { console.error(`FAIL ${name}\n     ${e.stack}`); process.exitCode = 1 }
 }
+
+// Contract (see test/run.mjs): suites that need ffmpeg skip cleanly when the
+// host lacks it (e.g. the bare ubuntu-latest CI runner). The pure helpers in
+// lib/media.js still get exercised, so we skip only the media sections.
+const ffmpegReady = await ffmpegAvailable(bin)
+if (!ffmpegReady) console.log('(skip: 未找到可用的 ffmpeg，跳过合成媒体的真实后处理用例)')
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnes-media-'))
 
@@ -104,27 +110,31 @@ await test('resolveMediaRef passes through URLs / data URLs / missing files', ()
 })
 
 /* ---------------- ffmpeg post-processing ---------------- */
+// Registered first, executed only when a real ffmpeg binary is present.
 
-await test('probeDuration reads clip duration (~2s)', async () => {
+const ffmpegTests = []
+const ffmpegOnly = (name, fn) => ffmpegTests.push([name, fn])
+
+ffmpegOnly('probeDuration reads clip duration (~2s)', async () => {
   const v = mkVideo(path.join(dir, 'v2.mp4'), 2)
   const d = await probeDuration(bin, v)
   assert.ok(d > 1.5 && d < 2.6, `probeDuration=${d}`)
 })
 
-await test('probeDuration works on audio files (upload duration hint)', async () => {
+ffmpegOnly('probeDuration works on audio files (upload duration hint)', async () => {
   const a = mkAudio('probe-m', 7)
   const d = await probeDuration(bin, a)
   assert.ok(d > 6.2 && d < 7.8, `audio probeDuration=${d}`)
 })
 
-await test('probeHasAudio distinguishes silent and voiced clips', async () => {
+ffmpegOnly('probeHasAudio distinguishes silent and voiced clips', async () => {
   const voiced = mkVideo(path.join(dir, 'va.mp4'), 2, { withAudio: true })
   const silent = mkVideo(path.join(dir, 'vs.mp4'), 2, { withAudio: false })
   assert.equal(await probeHasAudio(bin, voiced), true)
   assert.equal(await probeHasAudio(bin, silent), false)
 })
 
-await test('postProcess replace: music pads to video length, video stream-copied', async () => {
+ffmpegOnly('postProcess replace: music pads to video length, video stream-copied', async () => {
   const silent = mkVideo(path.join(dir, 'silent.mp4'), 4, { withAudio: false })
   const music = mkAudio('m3', 3)
   const out = path.join(dir, 'replaced.mp4')
@@ -137,7 +147,7 @@ await test('postProcess replace: music pads to video length, video stream-copied
   // way, so verify duration is untouched instead — covered above.
 })
 
-await test('postProcess mix over existing shot audio honors duration=first', async () => {
+ffmpegOnly('postProcess mix over existing shot audio honors duration=first', async () => {
   const voiced = mkVideo(path.join(dir, 'voiced.mp4'), 4, { withAudio: true })
   const music = mkAudio('m6', 6) // LONGER than video
   const out = path.join(dir, 'mixed.mp4')
@@ -148,7 +158,7 @@ await test('postProcess mix over existing shot audio honors duration=first', asy
   assert.ok(d > 3.5 && d < 4.5, `duration=${d} must stay at video length (~4s), not music length`)
 })
 
-await test('postProcess with a silent video falls back to apad path', async () => {
+ffmpegOnly('postProcess with a silent video falls back to apad path', async () => {
   const silent = mkVideo(path.join(dir, 'silent2.mp4'), 4, { withAudio: false })
   const music = mkAudio('m8', 8) // longer than video
   const out = path.join(dir, 'mixed-silent.mp4')
@@ -159,7 +169,7 @@ await test('postProcess with a silent video falls back to apad path', async () =
   assert.ok(d > 3.5 && d < 4.5, `duration=${d} must cap at video length`)
 })
 
-await test('postProcess fade-out shortens audible tail but keeps duration', async () => {
+ffmpegOnly('postProcess fade-out shortens audible tail but keeps duration', async () => {
   const silent = mkVideo(path.join(dir, 'fade-v.mp4'), 5, { withAudio: false })
   const music = mkAudio('fade-m', 5)
   const out = path.join(dir, 'faded.mp4')
@@ -171,7 +181,7 @@ await test('postProcess fade-out shortens audible tail but keeps duration', asyn
   assert.ok(d > 4.5 && d < 5.5, `duration=${d}`)
 })
 
-await test('postProcess burns subtitles (when the filter exists)', async () => {
+ffmpegOnly('postProcess burns subtitles (when the filter exists)', async () => {
   // Skip cleanly on lean ffmpeg builds without libass.
   if (!hasSubtitlesFilter()) {
     console.log('     (skip: ffmpeg 无 subtitles 滤镜)')
@@ -188,7 +198,7 @@ await test('postProcess burns subtitles (when the filter exists)', async () => {
   assert.ok(fs.statSync(out).size > 1000)
 })
 
-await test('postProcess combines subtitles + music in one pass', async () => {
+ffmpegOnly('postProcess combines subtitles + music in one pass', async () => {
   if (!hasSubtitlesFilter()) {
     console.log('     (skip: ffmpeg 无 subtitles 滤镜)')
     return
@@ -207,7 +217,7 @@ await test('postProcess combines subtitles + music in one pass', async () => {
   assert.ok(d > 3.5 && d < 4.5, `duration=${d}`)
 })
 
-await test('postProcess with missing/short duration + music + subtitles still terminates', async () => {
+ffmpegOnly('postProcess with missing/short duration + music + subtitles still terminates', async () => {
   // Past regression: bare `apad` + -shortest + subtitles made some ffmpeg
   // builds transcode for hours. durationSec=0 exercises that exact branch.
   if (!hasSubtitlesFilter()) {
@@ -235,6 +245,12 @@ await test('postProcess reports a clear error for missing input', async () => {
   assert.equal(r.ok, false)
   assert.ok(r.error, 'must carry an error message')
 })
+
+if (ffmpegReady) {
+  for (const [name, fn] of ffmpegTests) await test(name, fn)
+} else {
+  console.log(`     (skip: ${ffmpegTests.length} 个真实 ffmpeg 用例)`)
+}
 
 fs.rmSync(dir, { recursive: true, force: true })
 console.log(`\n${n} passed${process.exitCode ? ', some FAILED' : ', 0 failed'}`)
