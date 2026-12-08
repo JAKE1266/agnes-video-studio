@@ -6,6 +6,8 @@
  * so this file is the only automated guard on the HTTP layer.
  *
  * Requires ffmpeg on the configured path (real merges, like merge.test.mjs).
+ * Per the runner contract (test/run.mjs), a host without ffmpeg skips this
+ * suite cleanly instead of failing it.
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -13,15 +15,15 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { findFfmpeg } from '../lib/merge.js'
+import { findFfmpeg, ffmpegAvailable } from '../lib/merge.js'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cfg = JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'))
 const bin = findFfmpeg(cfg.ffmpegPath)
-if (!bin) {
-  console.error('FAIL 需要 ffmpeg（config.ffmpegPath）才能跑 HTTP E2E')
-  process.exit(1)
+if (!(await ffmpegAvailable(bin))) {
+  console.log('\n(skip: 未找到可用的 ffmpeg，跳过 HTTP E2E 的真实媒体用例)')
+  process.exit(0)
 }
 
 let n = 0
