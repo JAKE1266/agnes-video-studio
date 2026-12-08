@@ -135,9 +135,27 @@ test('normalizeMVStoryboard backfills missing overall_soundscape / non_diegetic_
   assert.ok(/non_diegetic_music\s*:/.test(p), 'music field must be appended')
   // Derived from section 5 where available.
   assert.ok(p.includes('雨声，远处车流'), 'soundscape should reuse section 5')
-  // Music field carries bpm/style context.
-  assert.ok(/128/.test(p), 'music should mention bpm')
-  assert.ok(/neon cyberpunk/.test(p), 'music should mention style')
+  // No score was requested => N/A, never fabricate background music.
+  assert.ok(/non_diegetic_music:\s*N\/A/.test(p), 'missing score must be N/A, not invented')
+})
+
+test('ensureSoundFields fixes a present-but-empty music field', () => {
+  const r = normalizeMVStoryboard({
+    shots: [{ prompt: 'integrated_multimodal_description: X\nnon_diegetic_music:', seconds: '5' }],
+  })
+  const p = r.shots[0].prompt
+  assert.ok(/non_diegetic_music:\s*N\/A/.test(p), 'empty music field must become N/A')
+  assert.equal((p.match(/non_diegetic_music/g) || []).length, 1, 'no duplicate music field')
+})
+
+test('soundscape backfill strips <d> dialogue', () => {
+  const r = normalizeMVStoryboard({
+    shots: [{ prompt: '5) 声音与节奏：雨声，她说：<d>[Chinese] 你好</d>', seconds: '5' }],
+  })
+  const p = r.shots[0].prompt
+  const line = p.match(/overall_soundscape:\s*(.+)/)[1]
+  assert.ok(!line.includes('<d>'), 'dialogue must not leak into soundscape')
+  assert.ok(line.includes('雨声'))
 })
 
 test('normalizeMVStoryboard keeps existing sound fields untouched', () => {

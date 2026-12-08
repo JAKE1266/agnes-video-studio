@@ -38,6 +38,25 @@ await atest('non-streaming chat returns content + usage', async () => {
   assert.equal(r.keyUsed, 'sk-llm...ey-1')
 })
 
+await atest('chat preserves tool_calls and tool_call_id across rounds', async () => {
+  let seenBody
+  const fetchImpl = async (url, opts) => {
+    seenBody = JSON.parse(opts.body)
+    return resp({ choices: [{ message: { content: 'ok' } }] })
+  }
+  const { client } = makeClient(fetchImpl)
+  const toolCalls = [{ id: 'call_1', type: 'function', function: { name: 'gen', arguments: '{"prompt":"x"}' } }]
+  await client.chat({
+    messages: [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: '', tool_calls: toolCalls },
+      { role: 'tool', tool_call_id: 'call_1', content: '{"ok":true}' },
+    ],
+  })
+  assert.deepEqual(seenBody.messages[1].tool_calls, toolCalls, 'assistant tool_calls must survive')
+  assert.equal(seenBody.messages[2].tool_call_id, 'call_1', 'tool_call_id must survive')
+})
+
 await atest('chat sends system / thinking / tools correctly', async () => {
   let seenBody
   const fetchImpl = async (url, opts) => {
@@ -98,7 +117,7 @@ await atest('429 cools key and throws RATE_LIMIT', async () => {
 
 await atest('HTTP 401 surfaces as HTTP error with status', async () => {
   const fetchImpl = async () => resp({ error: { message: 'bad key' } }, 401)
-  const { client } = makeClient(fetchImpl)
+  const { client, pool } = makeClient(fetchImpl)
   try {
     await client.chat({ messages: [{ role: 'user', content: 'hi' }] })
     assert.fail('should throw')
@@ -106,6 +125,20 @@ await atest('HTTP 401 surfaces as HTTP error with status', async () => {
     assert.equal(e.code, 'HTTP')
     assert.equal(e.status, 401)
     assert.ok(e.message.includes('bad key'))
+    assert.equal(pool.snapshot()[0].invalid, true, '401 key must be marked invalid')
+  }
+})
+
+await atest('chatStream marks 401 key invalid (same as chat)', async () => {
+  const fetchImpl = async () => ({ ok: false, status: 401, text: async () => '{"error":{"message":"bad key"}}' })
+  const { client, pool } = makeClient(fetchImpl)
+  try {
+    for await (const _ of client.chatStream({ messages: [{ role: 'user', content: 'hi' }] })) { /* drain */ }
+    assert.fail('should throw')
+  } catch (e) {
+    assert.equal(e.code, 'HTTP')
+    assert.equal(e.status, 401)
+    assert.equal(pool.snapshot()[0].invalid, true, 'stream 401 key must be marked invalid')
   }
 })
 

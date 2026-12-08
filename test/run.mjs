@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const files = readdirSync(HERE)
-  .filter((f) => f.endsWith('.test.mjs'))
+  .filter((f) => f.endsWith('.test.mjs') || f === 'e2e-mock.mjs') // include the mock E2E suite too
   .sort()
 
 let failed = 0

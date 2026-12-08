@@ -5,7 +5,9 @@
   "type": "module",
   "description": "本地 AI 视频生成工作台：Agnes Video 2.5 Flash + 双站 LLM，429 流控熔断、多 Key 轮询、批量/断点续传、AI 助手",
   "license": "MIT",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "test": "node test/run.mjs",
     "start": "node server.js"

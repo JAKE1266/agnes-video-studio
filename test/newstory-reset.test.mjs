@@ -18,6 +18,10 @@ const check = (name, fn) => {
   try { fn(); console.log(`ok   ${name}`) }
   catch (e) { console.error(`FAIL ${name}\n     ${e.stack}`); failures++ }
 }
+const acheck = async (name, fn) => {
+  try { await fn(); console.log(`ok   ${name}`) }
+  catch (e) { console.error(`FAIL ${name}\n     ${e.stack}`); failures++ }
+}
 
 function makeEl(id, tag = 'div') {
   return {
@@ -104,14 +108,14 @@ check('初始无伴奏', () => {
   if (sandbox.__getMergeAudio() !== null) throw new Error('初始 mergeAudio 应为 null')
 })
 
-check('newStory 清空已选伴奏', async () => {
+await acheck('newStory 清空已选伴奏', async () => {
   sandbox.__setMergeAudio({ url: '/media/old.mp3', name: 'old.mp3' })
   if (!sandbox.__getMergeAudio()) throw new Error('前置：伴奏未设置成功')
   await sandbox.__newStory()
   if (sandbox.__getMergeAudio() !== null) throw new Error('newStory 后 mergeAudio 未清空')
 })
 
-check('newStory 还原伴奏按钮文案', async () => {
+await acheck('newStory 还原伴奏按钮文案', async () => {
   sandbox.__setMergeAudio({ url: '/media/old.mp3', name: 'old.mp3' })
   await sandbox.__newStory()
   const txt = registry.get('mvAudioBtn').textContent

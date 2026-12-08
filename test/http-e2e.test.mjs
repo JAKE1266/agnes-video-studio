@@ -113,9 +113,25 @@ try {
   if (!up) throw new Error('服务器未能在 15s 内启动: ' + serverLog.join('').slice(-500))
 
   await test('GET /api/config 端口/ffmpeg/站点状态正确', async () => {
-    const c = await (await fetch(`${base}/api/config`)).json()
+    // ffmpegOk is set by an async -version probe after listen(); poll briefly
+    // so a fast first request doesn't race the probe under parallel test load.
+    let c
+    for (let i = 0; i < 40; i++) {
+      c = await (await fetch(`${base}/api/config`)).json()
+      if (c.workflow.ffmpeg) break
+      await sleep(250)
+    }
     assert.equal(c.workflow.ffmpeg, true)
     assert.equal(c.regions.cn.configured, false, '无 Key 时 configured 必须为 false')
+  })
+
+  await test('畸形 JSON / 超大 body 返回 4xx 而非 500', async () => {
+    const bad = await fetch(`${base}/api/prompt/lint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' })
+    assert.equal(bad.status, 400, 'malformed JSON should be 400')
+    const big = await fetch(`${base}/api/prompt/lint`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: 'x'.repeat(3 * 1024 * 1024) }) })
+    assert.equal(big.status, 413, 'oversized body should be 413')
+    // Server must remain alive after rejecting bodies.
+    assert.ok((await fetch(`${base}/api/config`)).ok)
   })
 
   await test('图片上传:坏后缀 400,好文件落盘可访问,Range 生效', async () => {

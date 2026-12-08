@@ -87,4 +87,14 @@ test('lint flags empty music field', () => {
   assert.ok(r.issues.some((i) => i.code === 'EMPTY_MUSIC'))
 })
 
+test('lint is linear on whitespace-heavy input (no ReDoS) + length cap', () => {
+  const t0 = Date.now()
+  // Param line on the FIRST line (within scan cap), huge whitespace after it.
+  const r = lintPrompt('model=bad\n' + ' '.repeat(200000), { seconds: 5 })
+  const elapsed = Date.now() - t0
+  assert.ok(elapsed < 1500, `lint took ${elapsed}ms — likely ReDoS`)
+  assert.ok(r.issues.some((i) => i.code === 'PARAM_IN_BODY'), 'param line still detected')
+  assert.ok(r.issues.some((i) => i.code === 'TRUNCATED'), 'oversized input flagged')
+})
+
 console.log(`\n${n} passed${process.exitCode ? ', some FAILED' : ', 0 failed'}`)

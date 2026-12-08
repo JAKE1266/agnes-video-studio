@@ -19,17 +19,21 @@ test('a 401-marked key is skipped by pick()', () => {
   assert.ok(picked.every((k) => k === 'sk-good'))
 })
 
-test('invalid state is exposed in snapshot and cleared by ok()', () => {
+test('invalid state survives ok(); only re-adding clears it', () => {
   let t = 0
   const p = new KeyPool({ keys: ['sk-x'], now: () => t })
   p.markInvalid('sk-x', 403)
   let snap = p.snapshot()[0]
   assert.equal(snap.invalid, true)
   assert.ok(snap.lastError.includes('403'))
-  p.ok('sk-x')
-  snap = p.snapshot()[0]
-  assert.equal(snap.invalid, false)
-  assert.equal(snap.lastError, null)
+  p.ok('sk-x') // a success from a concurrent request must NOT revive a dead key
+  assert.equal(p.snapshot()[0].invalid, true, 'ok() must not revive an invalid key')
+  // The documented recovery path is remove + re-add by the user.
+  p.remove('sk-x')
+  p.add('sk-x')
+  const fresh = p.snapshot()[0]
+  assert.equal(fresh.invalid, false)
+  assert.equal(fresh.lastError, null)
 })
 
 test('all keys invalid still returns one so a real 401 surfaces', () => {

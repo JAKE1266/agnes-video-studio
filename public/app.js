@@ -11,10 +11,37 @@ let lastJobsSig = ''
 let lastJobs = []
 
 /* ============ utils ============ */
+// Translate a structured server error into a short, actionable Chinese hint.
+// The raw server message is kept appended for diagnosis.
+function friendlyError(data, status) {
+  const code = data?.code ?? ''
+  const raw = data?.error || `HTTP ${status}`
+  const hints = {
+    NO_KEY: '未配置 API Key，请先在「API Key 池」添加',
+    RATE_LIMIT: '触发限流，请稍等片刻再试',
+    BAD_JSON: '请求格式有误，请检查输入',
+    TOO_LARGE: '文件过大，请压缩后重试',
+    BAD_REGION: '未知站点，请重新选择',
+  }
+  let hint = hints[code]
+  if (!hint) {
+    if (status === 401 || status === 403) hint = 'Key 无效或已过期，请删除后重新添加'
+    else if (status === 429) hint = '请求过于频繁，请稍候'
+    else if (status >= 500) hint = '服务暂时不可用，请稍后重试'
+  }
+  return hint ? `${hint}（${raw}）` : raw
+}
 async function api(path, opts) {
   const res = await fetch(path, opts)
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  // Parse defensively: a gateway 502 may return HTML, not JSON.
+  let data
+  try { data = await res.json() } catch { data = {} }
+  if (!res.ok) {
+    const err = new Error(friendlyError(data, res.status))
+    err.code = data?.code ?? ''
+    err.status = res.status
+    throw err
+  }
   return data
 }
 /** Upload a local file (raw body) and return its /media/… URL. */
@@ -327,6 +354,10 @@ function buildBody() {
   return body
 }
 async function submit() {
+  // Guard BEFORE building the body: Ctrl/Cmd+Enter calls this directly,
+  // bypassing the button's disabled state. Slow networks otherwise allow
+  // repeated keydowns -> duplicate jobs -> double billing.
+  if ($('submitBtn').disabled) return
   const body = buildBody()
   if (!body.prompt) return alert('请先填提示词')
   const btn = $('submitBtn')
@@ -339,6 +370,7 @@ async function submit() {
   finally { btn.textContent = '生成视频'; btn.disabled = !config?.regions?.[activeRegion]?.configured }
 }
 async function batchSubmit() {
+  if ($('batchBtn').disabled) return // Ctrl/Cmd+Enter guard (see submit())
   const prompts = $('batchPrompts').value.split('\n').map((s) => s.trim()).filter(Boolean)
   if (!prompts.length) return alert('请填批量提示词')
   if (prompts.length > 50) return alert('一次最多 50 条')
@@ -511,12 +543,18 @@ async function loadSessions() {
   try {
     const list = await api('/api/chats')
     $('chatSessions').innerHTML = list.slice(0, 10).map((s) =>
-      `<span class="sess ${s.id === currentSessionId ? 'on' : ''}" onclick="openSession('${jsArg(s.id)}')">${esc(s.title)}</span>`
+      `<span class="sess ${s.id === currentSessionId ? 'on' : ''}" onclick="openSession('${jsArg(s.id)}')">${esc(s.title)}<button class="sess-del" onclick="deleteSession('${jsArg(s.id)}',event)" title="删除会话">×</button></span>`
     ).join('')
   } catch {}
 }
+let sessionLoadSeq = 0
 async function openSession(id) {
+  if (chatBusy) return alert('请等当前回复完成后再切换会话')
+  const seq = ++sessionLoadSeq
   const s = await api(`/api/chats/${id}`)
+  // A reply may have started (or another session opened) during the await.
+  // Discard the stale response so we don't wipe freshly-typed messages.
+  if (seq !== sessionLoadSeq || chatBusy) return
   currentSessionId = s.id
   chatHistory = (s.messages ?? []).filter((m) => m.role === 'user' || m.role === 'assistant')
   $('chatBox').innerHTML = ''
@@ -532,7 +570,20 @@ async function saveSession() {
     loadSessions()
   } catch {}
 }
+async function deleteSession(id, ev) {
+  ev?.stopPropagation?.()
+  if (chatBusy) return alert('请等当前回复完成后再删除会话')
+  if (!confirm('删除这个会话？')) return
+  sessionLoadSeq++ // invalidate any in-flight openSession
+  try {
+    await api(`/api/chats/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    if (chatBusy) return // don't clobber an active conversation
+    if (currentSessionId === id) newChat() // clears + reloads sessions
+    else loadSessions()
+  } catch (e) { alert('删除失败: ' + e.message) }
+}
 function newChat() {
+  if (chatBusy) return alert('请等当前回复完成后再新建会话')
   currentSessionId = null
   chatHistory = []
   $('chatBox').innerHTML = ''
@@ -543,18 +594,26 @@ async function readSse(res, onEvent) {
   const reader = res.body.getReader()
   const dec = new TextDecoder()
   let buf = ''
+  const emitBlock = (block) => {
+    const line = block.split(/\r?\n/).find((l) => l.startsWith('data:'))
+    if (!line) return
+    try { onEvent(JSON.parse(line.slice(5).trim())) } catch {}
+  }
   while (true) {
     const { value, done } = await reader.read()
     if (done) break
     buf += dec.decode(value, { stream: true })
+    // Normalize the WHOLE buffer, not just the new chunk: a `\r` at the end of
+    // one chunk and `\n` at the start of the next must still be paired.
+    buf = buf.replace(/\r\n/g, '\n')
     let i
     while ((i = buf.indexOf('\n\n')) >= 0) {
-      const block = buf.slice(0, i); buf = buf.slice(i + 2)
-      const line = block.split('\n').find((l) => l.startsWith('data:'))
-      if (!line) continue
-      try { onEvent(JSON.parse(line.slice(5).trim())) } catch {}
+      emitBlock(buf.slice(0, i))
+      buf = buf.slice(i + 2)
     }
   }
+  // Flush a trailing event that wasn't terminated with a blank line.
+  if (buf.trim()) emitBlock(buf)
 }
 async function sendChat() {
   if (chatBusy) return
@@ -573,17 +632,24 @@ async function sendChat() {
   finally { chatBusy = false; $('chatSendBtn').disabled = !config?.regions?.[activeRegion]?.configured }
 }
 async function plainChat() {
-  const body = appendChat('', 'a')
+  // Don't create the assistant bubble until content actually arrives, so a
+  // failed fetch doesn't leave an empty ghost bubble behind.
+  let body = null
   let acc = ''
   const res = await fetch('/api/llm/stream', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ region: activeRegion, messages: chatHistory, model: $('llmModel').value, thinking: $('llmThinking').checked, maxTokens: 2048 }),
   })
   if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`)
+  let streamErr = ''
   await readSse(res, (ev) => {
-    if (ev.error) appendChat(ev.error, 'e')
-    if (ev.content) { acc += ev.content; body.textContent = acc; $('chatBox').scrollTop = $('chatBox').scrollHeight }
+    if (ev.error) streamErr = ev.error // shown once via the thrown error below
+    if (ev.content) {
+      if (!body) body = appendChat('', 'a')
+      acc += ev.content; body.textContent = acc; $('chatBox').scrollTop = $('chatBox').scrollHeight
+    }
   })
+  if (streamErr) throw new Error(streamErr) // don't persist a half/errored conversation
   if (acc) {
     // Final render with markdown (stream stays plain text while in flight).
     body.innerHTML = mdLite(acc)
@@ -598,6 +664,7 @@ async function agentChat() {
   if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`)
   let final = ''
   let usedTool = false
+  let streamErr = ''
   await readSse(res, (ev) => {
     if (ev.type === 'assistant') { appendChat(ev.content, 'a'); final = ev.content }
     else if (ev.type === 'tool_call') {
@@ -606,9 +673,10 @@ async function agentChat() {
       const args = Object.entries(ev.args ?? {}).map(([k, v]) => `${k}=${String(v).slice(0, 36)}`).join(', ')
       appendChat(`🔧 ${labels[ev.name] ?? ev.name}(${args})`, 't')
     } else if (ev.type === 'tool_result') appendChat(String(ev.result).slice(0, 150), 't')
-    else if (ev.type === 'error') appendChat(ev.message, 'e')
+    else if (ev.type === 'error') streamErr = ev.message // shown once via the thrown error below
     else if (ev.type === 'final' && ev.content && ev.content !== final) { appendChat(ev.content, 'a'); final = ev.content }
   })
+  if (streamErr) throw new Error(streamErr) // don't persist a half/errored conversation
   if (final) chatHistory.push({ role: 'assistant', content: final })
   if (usedTool) { lastJobsSig = ''; refresh() }
 }
@@ -687,8 +755,12 @@ async function decomposeMusic() {
   }
 }
 
-function renderShots() {
+function renderShots({ skipIfEditing = false } = {}) {
   if (!currentStory) return
+  // A 4s poll must not destroy an in-progress textarea edit (change fires on
+  // blur, so the draft isn't in currentStory yet). Defer this rebuild.
+  if (skipIfEditing && $('wfShotList')?.contains(document.activeElement) &&
+      /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName ?? '')) return
   const shots = currentStory.shots ?? []
   $('wfShotCount').textContent = `${shots.length} 个镜头 · 共 ${shots.reduce((a, s) => a + (+s.seconds || 0), 0)}s`
   $('wfShotList').innerHTML = shots.map((s, i) => {
@@ -737,9 +809,14 @@ function renderShots() {
     })
   }
   const done = shots.filter((s) => s.status === 'completed' && (s.localVideo || s.videoUrl)).length
-  $('wfMergeBtn').disabled = done < 1 || !config?.workflow?.merge
+  // Merge needs BOTH the feature enabled and a working ffmpeg binary — otherwise
+  // clicking just yields a 400 "ffmpeg 不可用".
+  const mergeOk = config?.workflow?.merge && config?.workflow?.ffmpeg
+  $('wfMergeBtn').disabled = done < 1 || !mergeOk
   $('wfZipBtn').disabled = shots.filter((s) => s.localVideo).length < 1
-  $('wfMergeBtn').textContent = config?.workflow?.merge ? `合并成片 (${done})` : '合并不可用(无ffmpeg)'
+  $('wfMergeBtn').textContent = !config?.workflow?.merge ? '合并已在配置关闭'
+    : !config?.workflow?.ffmpeg ? '合并不可用(无ffmpeg)'
+    : `合并成片 (${done})`
 }
 
 /** Retry ONE failed shot: run_story skips completed shots, so this only
@@ -947,7 +1024,7 @@ function startWfPoll() {
       const s = await api(`/api/stories/${currentStory.id}`)
       const wasGenerating = currentStory.status === 'generating'
       currentStory = s
-      renderShots()
+      renderShots({ skipIfEditing: true }) // don't wipe an in-progress edit
       renderMerged(s)
       $('wfStatus').textContent = `${s.title} · ${s.status}`
       if (s.status !== 'generating') {
@@ -958,7 +1035,11 @@ function startWfPoll() {
           $('wfStatus').textContent = `${s.title} · ${s.status} · 完成 ${s.shots.filter((x) => x.status === 'completed').length}/${s.shots.length}`
         }
       }
-    } catch { stopWfPoll() }
+    } catch (e) {
+      stopWfPoll()
+      // Don't leave the UI stuck on "生成中…" with no further updates.
+      $('wfStatus').textContent = `进度刷新中断：${e.message}。请刷新页面或重新打开该故事。`
+    }
   }, 4000)
 }
 function stopWfPoll() { if (wfPolling) { clearInterval(wfPolling); wfPolling = null } }
@@ -1219,4 +1300,4 @@ await loadSessions()
 await loadTemplates()
 setInterval(refresh, 3000)
 
-Object.assign(window, { delJob, actJob, cancelJob, removeKey, openSession, reusePrompt, applyTemplate, deleteTemplate, retryShot })
+Object.assign(window, { delJob, actJob, cancelJob, removeKey, openSession, deleteSession, reusePrompt, applyTemplate, deleteTemplate, retryShot })

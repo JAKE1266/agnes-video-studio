@@ -207,6 +207,29 @@ await test('postProcess combines subtitles + music in one pass', async () => {
   assert.ok(d > 3.5 && d < 4.5, `duration=${d}`)
 })
 
+await test('postProcess with missing/short duration + music + subtitles still terminates', async () => {
+  // Past regression: bare `apad` + -shortest + subtitles made some ffmpeg
+  // builds transcode for hours. durationSec=0 exercises that exact branch.
+  if (!hasSubtitlesFilter()) {
+    console.log('     (skip: ffmpeg 无 subtitles 滤镜)')
+    return
+  }
+  const silent = mkVideo(path.join(dir, 'short-v.mp4'), 2, { withAudio: false })
+  const music = mkAudio('short-m', 2)
+  const srt = path.join(dir, 'short.srt')
+  fs.writeFileSync(srt, '1\n00:00:00,000 --> 00:00:02,000\n短片\n', 'utf8')
+  const out = path.join(dir, 'short.mp4')
+  const t0 = Date.now()
+  const r = await postProcess(bin, silent, out, {
+    audioPath: music, audioMode: 'replace', subtitlePath: srt, durationSec: 0,
+  })
+  const elapsed = Date.now() - t0
+  assert.equal(r.ok, true, r.error)
+  assert.ok(elapsed < 60000, `must terminate quickly (took ${elapsed}ms)`)
+  const d = lastTime(out)
+  assert.ok(d > 0.5 && d < 3.5, `duration=${d}`)
+})
+
 await test('postProcess reports a clear error for missing input', async () => {
   const r = await postProcess(bin, path.join(dir, 'nope.mp4'), path.join(dir, 'out.mp4'), {})
   assert.equal(r.ok, false)

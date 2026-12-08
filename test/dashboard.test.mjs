@@ -5,7 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { JobRunner } from '../lib/runner.js'
 import { computeStats } from '../lib/stats.js'
-import { initDashboardDataDir, getDashboardStats, recordVideoGeneration } from '../lib/dashboard.js'
+import {
+  initDashboardDataDir, getDashboardStats, recordVideoGeneration, recordVideoMerge,
+  recordPromptOptimize, recordLlmUsage, getRecentJobs, getTemplates, saveTemplate, deleteTemplate,
+} from '../lib/dashboard.js'
 
 let n = 0
 function test(name, fn) {
@@ -127,6 +130,70 @@ await atest('timeline buckets stay stable when data dir is overridden', async ()
   const after = getDashboardStats({ hours: 24 }).totalJobs
   assert.equal(after, 0, 'fresh data dir starts at zero')
   assert.ok(before >= 0)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+/* ---------------- dashboard: record* + aggregation fields ---------------- */
+await atest('record* events feed all aggregation fields', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnes-dash3-'))
+  initDashboardDataDir(dir)
+  recordVideoGeneration({ status: 'completed', region: 'cn', durationMs: 4000, tokensUsed: 100, totalSeconds: 5 })
+  recordVideoGeneration({ status: 'failed', region: 'cn', durationMs: 2000, error: { message: 'HTTP 500' } })
+  recordVideoMerge({ storyId: 's1', region: 'cn', mergeDurationMs: 3000, shotsCount: 2 })
+  recordPromptOptimize({ originalPrompt: 'a', optimizedPrompt: 'b', tokensSaved: 5, qualityScore: 1, usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 } })
+  recordLlmUsage({ region: 'cn', model: 'm', usage: { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10 } })
+  const s = getDashboardStats({ hours: 24 })
+  assert.equal(s.totalJobs, 2)
+  assert.equal(s.successCount, 1)
+  assert.equal(s.failedCount, 1)
+  assert.equal(s.successRate, 0.5)
+  assert.equal(s.totalTokens, 140, '100 video + 30 optimize + 10 llm usage')
+  assert.equal(s.avgDurationSec, 3, '(4000+2000)/2')
+  assert.equal(s.avgMergeSec, 3, 'video_merge event')
+  assert.deepEqual(s.byRegion, { cn: 2 })
+  assert.equal(s.recentFailures.length, 1)
+  assert.equal(s.recentFailures[0].error, 'HTTP 500')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+await atest('getDashboardStats guards non-finite hours (no 500)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnes-dash4-'))
+  initDashboardDataDir(dir)
+  recordVideoGeneration({ status: 'completed', region: 'cn', durationMs: 1000 })
+  for (const hours of [Infinity, -1, NaN, 1e308]) {
+    const s = getDashboardStats({ hours })
+    assert.ok(Array.isArray(s.timeline) && s.timeline.length >= 1, `hours=${hours} must not throw`)
+    assert.ok(s.timeline.every((b) => Number.isFinite(b.total)))
+  }
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+await atest('getRecentJobs sorts by time and respects limit', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnes-dash5-'))
+  initDashboardDataDir(dir)
+  const now = Date.now()
+  for (let i = 0; i < 5; i++) {
+    recordVideoGeneration({ status: 'completed', region: 'cn', durationMs: 1000, storyId: `s${i}`, tokensUsed: i * 10 })
+  }
+  const recent = getRecentJobs({ limit: 3 })
+  assert.equal(recent.length, 3)
+  assert.ok(recent.every((j, i) => i === 0 || recent[i - 1].time >= j.time), 'sorted newest first')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+await atest('template CRUD: upsert by id, category filter, delete', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agnes-dash6-'))
+  initDashboardDataDir(dir)
+  const t1 = saveTemplate({ id: 'tpl_a', name: 'A', category: 'style', prompt: 'p1', tagsZh: ['x'] })
+  assert.equal(t1.id, 'tpl_a')
+  saveTemplate({ id: 'tpl_a', name: 'A2', category: 'style', prompt: 'p2' }) // upsert
+  saveTemplate({ id: 'tpl_b', name: 'B', category: 'music_mv', prompt: 'p3' })
+  const all = getTemplates()
+  assert.equal(all.length, 2, 'upsert must not duplicate')
+  assert.equal(all.find((t) => t.id === 'tpl_a').name, 'A2')
+  assert.equal(getTemplates({ category: 'music_mv' }).length, 1)
+  deleteTemplate('tpl_a')
+  assert.equal(getTemplates().length, 1)
   fs.rmSync(dir, { recursive: true, force: true })
 })
 

@@ -50,6 +50,19 @@ await test('storyToSrt prefers measured shotDurations over seconds', () => {
   assert.match(srt.text, /00:00:04,200 --> 00:00:09,200\n第二句/)
 })
 
+await test('storyToSrt rounds milliseconds with carry (no ,1000)', () => {
+  // A duration whose fractional part rounds to 1 second must carry into the
+  // seconds field, never emit an illegal ",1000" millisecond value.
+  const srt = storyToSrt({
+    shots: [
+      { n: 1, seconds: '5', prompt: '<d>第一句</d>' },
+      { n: 2, seconds: '5', prompt: '<d>第二句</d>' },
+    ],
+  }, { durations: [4.9996, null] })
+  assert.match(srt.text, /00:00:00,000 --> 00:00:05,000\n第一句/)
+  assert.doesNotMatch(srt.text, /,1000/)
+})
+
 await test('music shots: lyrics_segment wins over dialogue and section', () => {
   const srt = storyToSrt({
     shots: [{

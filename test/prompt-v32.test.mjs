@@ -47,16 +47,18 @@ test('lintV32 accepts a well-formed three-part prompt', () => {
 【核心创意】8秒，16:9横版。红衣女子在雨夜街道奔跑。写实风格，固定机位。
 【画面过程描述】
 0-4秒：正向：中景，女子奔跑，霓虹反光，雨声。反向：不要切镜。
-4-8秒：正向：特写，女子停下回头。▍连续性约束：红衣不变。▍声音：雨声。不要人声。
+4-8秒：正向：特写，女子停下回头。反向：不要换脸。▍连续性约束：红衣不变。▍声音：雨声。不要人声。
 {"model":"agnes-video-2.5-flash","mode":"reference","seconds":"8"}`
   const r = lintV32(prompt, { rule: 'three-part', mode: 'reference' })
   assert.equal(r.errors, 0)
   assert.ok(r.issues.every((i) => i.code !== 'MISSING_SECTION'))
 })
 
-test('lintV32 flags missing sections and mix missing global block', () => {
+test('lintV32 flags missing sections as hard errors (not just warnings)', () => {
   const r = lintV32('随便一段文字', { rule: 'three-part' })
   assert.ok(r.issues.some((i) => i.code === 'MISSING_SECTION'))
+  assert.equal(r.ok, false, 'missing core sections must fail the lint')
+  assert.ok(r.errors > 0, 'missing core sections must be ERROR level')
   const mix = lintV32(`【参考素材说明】无
 【核心创意】x
 【画面过程描述】正向：a。反向：b。`, { rule: 'mix' })

@@ -126,6 +126,21 @@ await atest('agent loop executes a tool then answers', async () => {
   assert.ok(events.some((e) => e.type === 'tool_result'))
 })
 
+await atest('aborted signal stops the loop before side-effecting tools run', async () => {
+  const calls = []
+  const ac = new AbortController()
+  ac.abort() // client disconnected before the agent loop even starts
+  const out = await runAgent({
+    llmClient: fakeLlm([]),
+    messages: [{ role: 'user', content: 'generate a video' }],
+    tools: AGENT_TOOLS,
+    executeTool: async (name) => { calls.push(name); return '{}' },
+    signal: ac.signal,
+  })
+  assert.equal(out.aborted, true, 'pre-aborted signal must short-circuit')
+  assert.equal(calls.length, 0, 'NO tool may run when the client has disconnected')
+})
+
 await atest('agent loop caps rounds and summarizes', async () => {
   const toolOnly = { content: '', toolCalls: [{ id: 'c', function: { name: 'list_jobs', arguments: '{}' } }] }
   const summary = { content: '总结完毕', toolCalls: [] }

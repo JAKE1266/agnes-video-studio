@@ -25,7 +25,7 @@ import { zipStoryVideos } from './lib/zip.js'
 import { findFfmpeg, ffmpegAvailable, mergeVideos, probeDuration, postProcess } from './lib/merge.js'
 import { storyToSrt } from './lib/subtitles.js'
 import { resolveMediaRef, validateUploadName, mediaFileName, mediaMime } from './lib/media.js'
-import { recordVideoGeneration, recordVideoMerge, recordPromptOptimize, getDashboardStats, getRecentJobs, getTemplates, saveTemplate, deleteTemplate, initDashboardDataDir } from './lib/dashboard.js'
+import { recordVideoGeneration, recordVideoMerge, recordPromptOptimize, recordLlmUsage, getDashboardStats, getRecentJobs, getTemplates, saveTemplate, deleteTemplate, initDashboardDataDir } from './lib/dashboard.js'
 import { buildMVRequest, normalizeMVStoryboard, parseLyrics } from './lib/music-mv.js'
 import { KeyPool } from './lib/keypool.js'
 import { JobStore } from './lib/store.js'
@@ -77,8 +77,10 @@ function pushEvent(e) {
   if (events.length > 300) events.shift()
 }
 
-// ---- Build one governor + key pool + client per region ----
-const regions = {}
+// Null-prototype so `regions['__proto__']` / `constructor` / `toString` return
+// undefined instead of Object.prototype (which passed `if (!r)` checks and
+// caused 500s on crafted region values).
+const regions = Object.create(null)
 function keyListFor(regionKey, def) {
   const fromUi = runtimeKeys[regionKey] ?? []
   if (fromUi.length) return fromUi
@@ -212,16 +214,36 @@ function autoResume() {
 }
 
 function json(res, code, data) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' })
+  // No Access-Control-Allow-Origin: this app is localhost-only and unauthenticated.
+  // A wildcard would let any webpage the user visits read local jobs/chats/stories.
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
   res.end(JSON.stringify(data))
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let buf = ''
-    req.on('data', (c) => { buf += c; if (buf.length > 2e6) reject(new Error('body too large')) })
-    req.on('end', () => {
-      try { resolve(buf ? JSON.parse(buf) : {}) } catch { reject(new Error('invalid JSON')) }
+    // Collect raw Buffer chunks and decode ONCE at the end. `buf += c` decoded
+    // each chunk separately, so a multi-byte UTF-8 char (Chinese) split across
+    // a TCP packet boundary became U+FFFD — silently corrupting every prompt.
+    const chunks = []
+    let size = 0
+    let done = false
+    const fail = (msg, code) => {
+      if (done) return
+      done = true
+      const e = new Error(msg); e.code = code; reject(e)
+    }
+    req.on('data', (c) => {
+      if (done) return
+      size += c.length
+      if (size > 2e6) { fail('请求体过大（上限 2MB）', 'TOO_LARGE'); return }
+      chunks.push(c)
     })
+    req.on('end', () => {
+      if (done) return
+      const buf = Buffer.concat(chunks).toString('utf8')
+      try { resolve(buf ? JSON.parse(buf) : {}) } catch { fail('请求体不是合法 JSON', 'BAD_JSON') }
+    })
+    req.on('error', (e) => fail(e.message, 'BAD_BODY'))
   })
 }
 
@@ -230,19 +252,29 @@ function readRawBody(req, maxBytes) {
   return new Promise((resolve, reject) => {
     const chunks = []
     let size = 0
+    let done = false
+    const fail = (e) => {
+      if (done) return
+      done = true
+      reject(e)
+    }
     req.on('data', (c) => {
+      if (done) return
       size += c.length
       if (size > maxBytes) {
         const e = new Error(`文件超过 ${Math.floor(maxBytes / 1048576)}MB 上限`)
         e.code = 'TOO_LARGE'
-        reject(e)
-        req.destroy()
+        fail(e)
+        // Drain remaining data instead of destroying the socket — destroying
+        // it here prevents the caller's 413 response from ever reaching the
+        // client ("fetch failed / other side closed").
+        req.resume()
         return
       }
       chunks.push(c)
     })
-    req.on('end', () => resolve(Buffer.concat(chunks)))
-    req.on('error', reject)
+    req.on('end', () => { if (!done) resolve(Buffer.concat(chunks)) })
+    req.on('error', (e) => fail(e))
   })
 }
 
@@ -325,6 +357,9 @@ function validateRequest(body) {
   return {
     request: {
       prompt, seconds, mode,
+      // Record the model on the job so onFinish/dashboard can report it
+      // (previously metrics.model was always null).
+      model: config.model ?? body.model ?? null,
       aspectRatio: body.aspectRatio ?? '16:9',
       ...(body.firstFrame ? { firstFrame: body.firstFrame } : {}),
       ...(body.lastFrame ? { lastFrame: body.lastFrame } : {}),
@@ -352,8 +387,17 @@ function createJob(regionKey, body) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`)
-  const file = url.pathname.slice(1) // for static file serving
+  // URL construction can throw on a malformed Host header or absolute-form
+  // request target. It MUST be inside try/catch: an uncaught throw in an async
+  // handler becomes an unhandled rejection (Node 24 exits) and leaves the
+  // client hanging.
+  let url, file
+  try {
+    url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`)
+    file = url.pathname.slice(1) // for static file serving
+  } catch (e) {
+    return json(res, 400, { error: 'Invalid request URL' })
+  }
   try {
     // ---- Config / state ----
     if (url.pathname === '/api/config' && req.method === 'GET') return json(res, 200, publicConfig())
@@ -414,20 +458,25 @@ const server = http.createServer(async (req, res) => {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
       })
       const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`)
+      let lastUsage = null
       try {
         for await (const ev of r.llm.chatStream({
           messages: msgs, model: body.model, system: body.system,
           temperature: body.temperature, maxTokens: body.maxTokens,
           topP: body.topP, thinking: body.thinking,
         })) {
+          if (ev?.usage) lastUsage = ev.usage
           send(ev)
         }
         send({ done: true })
       } catch (e) {
         send({ error: e.message, code: e.code })
+      }
+      // Record real LLM token usage for the dashboard (best-effort).
+      if (lastUsage) {
+        try { recordLlmUsage({ usage: lastUsage, region: regionKey, model: body.model }) } catch {}
       }
       return res.end()
     }
@@ -469,6 +518,8 @@ const server = http.createServer(async (req, res) => {
           optimizedPrompt: compiled,
           tokensSaved: Math.max(0, idea.length - compiled.length),
           qualityScore: lint.ok ? 1 : 0,
+          usage: reply.usage,
+          rule,
         })
       } catch (e) { console.error('[metrics] optimize record failed:', e.message) }
       return json(res, 200, {
@@ -510,15 +561,22 @@ const server = http.createServer(async (req, res) => {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
       })
       const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`)
+      // Client disconnect must stop the agent BEFORE side-effecting tools
+      // (generate_video / run_story) run — otherwise closing the tab still
+      // submits real video jobs and burns tokens.
+      const ac = new AbortController()
+      const onClientGone = () => { if (!res.writableEnded) ac.abort() }
+      res.on('close', onClientGone)
+      res.on('error', onClientGone)
       try {
         const out = await runAgent({
           llmClient: r.llm,
           messages,
           tools: AGENT_TOOLS,
           maxRounds: config.agent?.maxRounds ?? 4,
+          signal: ac.signal,
           executeTool: (name, args) => executeTool(name, args, {
             regionKey,
             regions,
@@ -535,8 +593,14 @@ const server = http.createServer(async (req, res) => {
           },
         })
         send({ type: 'final', content: out.content, rounds: out.rounds, capped: !!out.capped })
+        if (out.usage) {
+          try { recordLlmUsage({ usage: out.usage, region: regionKey, model: body.model }) } catch {}
+        }
       } catch (e) {
         send({ type: 'error', message: e.message })
+      } finally {
+        res.off('close', onClientGone)
+        res.off('error', onClientGone)
       }
       return res.end()
     }
@@ -632,7 +696,9 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, base)
       } catch (e) {
         storyStore.save({ ...base, status: 'failed', error: e.message })
-        return json(res, 400, { error: `分镜拆解失败: ${e.message}` })
+        const hint = /shots|BAD_STORYBOARD|JSON/i.test(e.message)
+          ? '（模型输出可能不完整，可尝试减少镜头数后重试）' : ''
+        return json(res, 400, { error: `分镜拆解失败: ${e.message}${hint}` })
       }
     }
 
@@ -695,11 +761,18 @@ const server = http.createServer(async (req, res) => {
     if (/^\/api\/stories\/[^/]+\/merge$/.test(url.pathname) && req.method === 'POST') {
       const s = storyStore.get(url.pathname.split('/')[3])
       if (!s) return json(res, 404, { error: '故事不存在' })
+      if (config.workflow?.merge === false) return json(res, 400, { error: '合并已在配置中关闭' })
       if (!ffmpegOk) return json(res, 400, { error: 'ffmpeg 不可用，请在 config.json 设置 ffmpegPath' })
       const body = await readBody(req).catch(() => ({}))
       const shotFiles = (s.shots ?? []).filter((x) => x.localVideo)
       const files = shotFiles.map((x) => path.join(videoDir, path.basename(x.localVideo)))
       if (!files.length) return json(res, 400, { error: '没有已下载的镜头视频可合并' })
+      // A missing file would be silently skipped by mergeVideos, shifting every
+      // downstream duration/subtitle/timeline cue. Fail early with a clear hint.
+      const missing = files.filter((f) => !fs.existsSync(f))
+      if (missing.length) {
+        return json(res, 400, { error: `${missing.length} 个镜头视频文件丢失，请重新生成对应镜头后再合并` })
+      }
       const outName = `${s.id}.mp4`
       const outPath = path.join(videoDir, outName)
       const mergeStart = Date.now()
@@ -821,7 +894,9 @@ const server = http.createServer(async (req, res) => {
       const id = url.pathname.split('/').pop()
       const s = storyStore.get(id)
       if (!s) return json(res, 404, { error: '故事不存在' })
-      workflows.cancel(id)
+      // Mark deleted so an in-flight workflow cannot resurrect it via _save()
+      // when its current shot finishes and it pauses.
+      workflows.markDeleted(id)
       if (url.searchParams.get('purgeJobs') === '1') {
         for (const shot of s.shots ?? []) {
           if (shot.jobId) runner.cancel(shot.jobId)
@@ -890,7 +965,9 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, base)
       } catch (e) {
         storyStore.save({ ...base, status: 'failed', error: e.message })
-        return json(res, 400, { error: `音乐MV分镜拆解失败: ${e.message}` })
+        const hint = /shots|BAD_STORYBOARD|JSON/i.test(e.message)
+          ? '（模型输出可能不完整，可尝试缩短歌词/减少镜头后重试）' : ''
+        return json(res, 400, { error: `音乐MV分镜拆解失败: ${e.message}${hint}` })
       }
     }
 
@@ -1082,12 +1159,24 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 404, { error: 'Not found' })
   } catch (e) {
-    console.error(e)
-    return json(res, e.status ?? 500, { error: e.message })
+    // Map client-input errors to 4xx instead of misleading 500s.
+    const status = e.status ?? (e.code === 'TOO_LARGE' ? 413 : e.code === 'BAD_JSON' ? 400 : 500)
+    if (status >= 500) console.error(e)
+    return json(res, status, { error: e.message })
   }
 })
 
 const port = config.port ?? 8791
+// Friendly errors for common startup failures (port in use / bad ffmpeg path)
+// instead of an uncaught 'error' event with a cryptic stack trace.
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`\n✗ 端口 ${port} 已被占用。请先关闭占用该端口的程序，或修改 config.json 的 port。\n`)
+  } else {
+    console.error('[server] 启动失败:', e.message)
+  }
+  process.exit(1)
+})
 server.listen(port, '127.0.0.1', () => {
   console.log(`Agnes Video Studio → http://127.0.0.1:${port}`)
   for (const [key, r] of Object.entries(regions)) {

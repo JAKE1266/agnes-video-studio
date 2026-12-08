@@ -193,6 +193,7 @@ class MemStories {
   all() { return this.list }
   get(id) { return this.list.find((s) => s.id === id) ?? null }
   save(s) { const i = this.list.findIndex((x) => x.id === s.id); if (i >= 0) this.list[i] = s; else this.list.push(s); s.updatedAt = Date.now(); return s }
+  delete(id) { this.list = this.list.filter((s) => s.id !== id) }
 }
 class MemJobs {
   constructor() { this.jobs = [] }
@@ -296,6 +297,103 @@ await atest('workflow marks failed when a shot fails', async () => {
   assert.equal(story.shots[0].status, 'failed')
   assert.equal(story.status, 'failed')
   assert.ok(story.shots[0].error.includes('未配置'))
+})
+
+await atest('cancel on idle story does not permanently block start', async () => {
+  const stories = new MemStories()
+  const store = new MemJobs()
+  const wf = new WorkflowRunner({
+    stories, store, runner: {},
+    createJob: () => ({ error: 'no key' }), // fails fast so _run ends immediately
+    sleep: async () => {}, log: () => {},
+  })
+  wf.cancel('idle1') // cancel while NOT running
+  assert.equal(wf.isRunning('idle1'), false, 'idle cancel must not create a running tombstone')
+  const story = { id: 'idle1', region: 'cn', status: 'ready', shots: [{ n: 1, prompt: 'a', seconds: '5', status: 'pending' }] }
+  stories.save(story)
+  const started = wf.start(story)
+  assert.equal(started, false, 'idle cancel intent means start is refused once')
+  // Second start (intent consumed) must work.
+  story.status = 'ready'
+  story.shots[0].status = 'pending'
+  assert.equal(wf.start(story), true, 'a later start must not be blocked by stale cancel')
+  wf.cancel('idle1')
+})
+
+await atest('deleted story is not resurrected by a winding-down run', async () => {
+  const stories = new MemStories()
+  const store = new MemJobs()
+  let clock = 0
+  const createJob = () => {
+    const job = { id: 'jd', status: 'queued', progress: 0 }
+    store.save(job)
+    return { job }
+  }
+  const wf = new WorkflowRunner({
+    stories, store, runner: {}, createJob,
+    now: () => clock,
+    sleep: async () => { clock += 1000 },
+    log: () => {},
+  })
+  const story = { id: 'del1', region: 'cn', status: 'ready', shots: [{ n: 1, prompt: 'a', seconds: '5', status: 'pending' }] }
+  stories.save(story)
+  const p = wf._run(story)
+  await new Promise((r) => setTimeout(r, 0)) // let first shot create job + enter wait
+  wf.markDeleted('del1')
+  stories.delete('del1')
+  // Advance clock past timeout so _waitJob returns.
+  clock += 1000000
+  await p
+  assert.equal(stories.get('del1'), null, 'deleted story must stay deleted')
+})
+
+await atest('poll timeout marks shot failed, not ready', async () => {
+  const stories = new MemStories()
+  const store = new MemJobs()
+  let clock = 0
+  const job = { id: 'jt', status: 'queued', progress: 0 }
+  store.save(job)
+  const wf = new WorkflowRunner({
+    stories, store, runner: {}, createJob: () => ({ job }),
+    now: () => clock,
+    sleep: async () => { clock += 1000 },
+    log: () => {},
+  })
+  const story = { id: 'to1', region: 'cn', status: 'ready', shots: [{ n: 1, prompt: 'a', seconds: '5', status: 'pending' }] }
+  stories.save(story)
+  const p = wf._run(story)
+  clock += 1000000 // force timeout
+  await p
+  assert.equal(story.shots[0].status, 'failed')
+  assert.ok(String(story.shots[0].error).includes('超时'))
+  assert.equal(story.status, 'failed')
+})
+
+await atest('a job deleted mid-run fails the shot (no stuck queued)', async () => {
+  const stories = new MemStories()
+  const store = new MemJobs()
+  const job = { id: 'gone', status: 'queued', progress: 0 }
+  store.save(job)
+  let ticks = 0
+  const wf = new WorkflowRunner({
+    stories, store, runner: {}, createJob: () => ({ job }),
+    now: () => ticks,
+    sleep: async () => { ticks += 1000; store.delete('gone') }, // job vanishes during wait
+    log: () => {},
+  })
+  const story = { id: 'gone1', region: 'cn', status: 'ready', shots: [{ n: 1, prompt: 'a', seconds: '5', status: 'pending', jobId: 'gone' }] }
+  stories.save(story)
+  await wf._run(story)
+  assert.equal(story.shots[0].status, 'failed')
+  assert.ok(String(story.shots[0].error).includes('丢失'), `error=${story.shots[0].error}`)
+  assert.equal(story.status, 'failed')
+})
+
+await atest('idle markDeleted does not pollute the deleted set', async () => {
+  const stories = new MemStories()
+  const wf = new WorkflowRunner({ stories, store: new MemJobs(), runner: {}, createJob: () => ({ error: 'x' }), sleep: async () => {}, log: () => {} })
+  wf.markDeleted('never-started') // idle: must not add to `deleted`
+  assert.equal(wf.deleted.has('never-started'), false, 'idle deletion must not leak into deleted set')
 })
 
 console.log(`\n${n} passed${process.exitCode ? ', some FAILED' : ', 0 failed'}`)
