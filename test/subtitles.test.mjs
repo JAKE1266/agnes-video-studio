@@ -50,6 +50,21 @@ await test('storyToSrt prefers measured shotDurations over seconds', () => {
   assert.match(srt.text, /00:00:04,200 --> 00:00:09,200\n第二句/)
 })
 
+await test('storyToSrt keeps sub-10ms measured durations distinct from the request', () => {
+  // Regression: server.js used to store shotDurations rounded to 2 decimals, so
+  // a measured 3.999s became 4.00s and two shots summed to exactly 8,000ms —
+  // making the SRT look like it used the requested 4s instead of the probe.
+  const srt = storyToSrt({
+    shots: [
+      { n: 1, seconds: '4', prompt: '<d>你好呀</d>' },
+      { n: 2, seconds: '4', prompt: '<d>再见啦</d>' },
+    ],
+  }, { durations: [3.999, 3.999] })
+  assert.match(srt.text, /00:00:00,000 --> 00:00:03,999\n你好呀/)
+  assert.match(srt.text, /00:00:03,999 --> 00:00:07,998\n再见啦/)
+  assert.ok(!srt.text.includes('00:00:08,000'), '必须保留实测精度,不能塌成请求的整数 4s')
+})
+
 await test('storyToSrt rounds milliseconds with carry (no ,1000)', () => {
   // A duration whose fractional part rounds to 1 second must carry into the
   // seconds field, never emit an illegal ",1000" millisecond value.

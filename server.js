@@ -785,9 +785,12 @@ const server = http.createServer(async (req, res) => {
       if (!r.ok) return json(res, 500, { error: `合并失败: ${r.error}` })
 
       // Real per-clip durations power the timeline UI and subtitle timing.
+      // Keep millisecond precision: rounding to 2 decimals turned a measured
+      // 3.999s into a suspiciously exact 4.00s, so SRTs ended on whole seconds
+      // and were indistinguishable from the *requested* length.
       const durations = []
       for (const f of files) durations.push(await probeDuration(ffmpegBin, f))
-      s.shotDurations = durations.map((d) => (d && d > 0.3 ? Math.round(d * 100) / 100 : null))
+      s.shotDurations = durations.map((d) => (d && d > 0.3 ? Math.round(d * 1000) / 1000 : null))
 
       // ---- post pass: music mix + fade-out + subtitle burn ----
       const audioRef = body.audio !== undefined ? body.audio : (s.audio ?? null)
