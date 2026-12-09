@@ -196,17 +196,25 @@ try {
     const srt = await (await fetch(`${base}/api/stories/story_e2e/srt`)).text()
     assert.match(srt, /你好呀/)
     assert.match(srt, /再见啦/)
-    // The final cue must end on the *measured* clip length, not the requested 4s
-    // per shot. Cues are cumulative over both shots, so the end lands near 8s;
-    // the exact value depends on the encoder (ffmpeg 6 emits 7.980, ffmpeg 8 on
-    // ubuntu-latest emits 7.998). Assert the property, not a literal: the last
-    // timestamp must be a non-integer (measured) value near 2 × 4s.
+    // The final cue must end on the *measured* clip lengths, not the requested
+    // 4s per shot. Cues are cumulative over both shots, so the end equals the
+    // sum of the probed durations. Comparing against the API's own shotDurations
+    // (rather than a literal, or than "not a whole second") keeps this portable:
+    // ffmpeg 6 probes 3.99 and ffmpeg 8 probes exactly 4.000, so an exact value
+    // or a non-integer check would be encoder-dependent and could not tell a
+    // measured 4.000 apart from a requested 4.
+    const merged = await (await fetch(`${base}/api/stories/story_e2e`)).json()
+    const measured = (merged.shotDurations ?? []).filter((d) => d > 0)
+    assert.equal(measured.length, 2, '两个镜头都应有实测时长')
+    const expectedEnd = measured.reduce((a, b) => a + b, 0)
     const stamps = [...srt.matchAll(/(\d{2}):(\d{2}):(\d{2}),(\d{3})/g)]
     assert.ok(stamps.length > 0, 'SRT 必须含时间轴')
     const last = stamps[stamps.length - 1]
     const lastSecs = +last[1] * 3600 + +last[2] * 60 + +last[3] + +last[4] / 1000
-    assert.ok(lastSecs > 7.8 && lastSecs <= 8.05, `SRT 末尾时间异常: ${lastSecs}s（应约等于两镜实测总长）`)
-    assert.ok(+last[4] !== 0, `SRT 必须用实测时长而非请求的整数 4s，实际 ${last[0]}`)
+    assert.ok(
+      Math.abs(lastSecs - expectedEnd) <= 0.002,
+      `SRT 末尾 ${lastSecs}s 应等于实测总长 ${expectedEnd}s`,
+    )
   })
 
   await test('ZIP 包含镜头+成片+SRT+伴奏+分镜脚本', async () => {
